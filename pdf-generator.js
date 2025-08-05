@@ -432,6 +432,34 @@ Make the content comprehensive and engaging while maintaining the specified styl
         return { yPosition: currentY, pageNumber: currentPageNum };
     }
 
+    estimateBlockHeight(doc, block, maxWidth) {
+        if (!block) return 0;
+        
+        const lineHeight = 7; // Base line height for normal text
+        const headingLineHeight = 10; // Line height for headings
+        
+        if (block.type === 'heading') {
+            doc.setFontSize(16);
+            const lines = doc.splitTextToSize(block.content, maxWidth);
+            return lines.length * headingLineHeight + 5; // Extra spacing for headings
+            
+        } else if (block.type === 'paragraph') {
+            doc.setFontSize(11);
+            const lines = doc.splitTextToSize(block.content, maxWidth);
+            return lines.length * lineHeight;
+            
+        } else if (block.type === 'bullet') {
+            doc.setFontSize(11);
+            const lines = doc.splitTextToSize(`• ${block.content}`, maxWidth - 10);
+            return lines.length * lineHeight;
+            
+        } else if (block.type === 'image') {
+            return 70 + 20 + 10; // Image height + caption + spacing
+        }
+        
+        return 15; // Default fallback height
+    }
+
     shouldKeepBlocksTogether(currentBlock, nextBlock) {
         if (!nextBlock) return false;
         
