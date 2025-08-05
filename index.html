@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI PDF Generator</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Cal Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #ffffff;
+            color: #1a1a1a;
+            line-height: 1.6;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 2rem;
+            flex: 1;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 3rem;
+        }
+
+        .header h1 {
+            font-size: 2.5rem;
+            font-weight: 600;
+            margin-bottom: 0.5rem;
+            color: #1a1a1a;
+        }
+
+        .header p {
+            font-size: 1.1rem;
+            color: #666;
+        }
+
+        .status {
+            background: #f8f9fa;
+            border-radius: 12px;
+            padding: 2rem;
+            margin-bottom: 2rem;
+            border-left: 4px solid transparent;
+            transition: all 0.3s ease;
+        }
+
+        .status.loading {
+            border-left-color: #007bff;
+            background: #f0f8ff;
+        }
+
+        .status.success {
+            border-left-color: #28a745;
+            background: #f0fff4;
+        }
+
+        .status.error {
+            border-left-color: #dc3545;
+            background: #fff5f5;
+        }
+
+        .status h2 {
+            font-size: 1.25rem;
+            margin-bottom: 1rem;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .spinner {
+            width: 20px;
+            height: 20px;
+            border: 2px solid #e3e3e3;
+            border-top: 2px solid #007bff;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .query-info {
+            background: #f8f9fa;
+            border-radius: 8px;
+            padding: 1.5rem;
+            margin-bottom: 2rem;
+        }
+
+        .query-info h3 {
+            margin-bottom: 1rem;
+            color: #333;
+        }
+
+        .query-param {
+            background: white;
+            border: 1px solid #e0e0e0;
+            border-radius: 6px;
+            padding: 0.75rem;
+            margin-bottom: 0.5rem;
+            font-family: 'Space Mono', monospace;
+            font-size: 0.9rem;
+        }
+
+        .download-btn {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 1rem 2rem;
+            border-radius: 8px;
+            font-size: 1.1rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            text-decoration: none;
+        }
+
+        .download-btn:hover {
+            background: #0056b3;
+            transform: translateY(-1px);
+        }
+
+        .download-btn:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .example {
+            background: #f8f9fa;
+            border-radius: 8px;
+            padding: 1.5rem;
+            margin-top: 2rem;
+        }
+
+        .example h3 {
+            margin-bottom: 1rem;
+            color: #333;
+        }
+
+        .example code {
+            background: white;
+            border: 1px solid #e0e0e0;
+            border-radius: 4px;
+            padding: 0.5rem;
+            font-family: 'Space Mono', monospace;
+            font-size: 0.9rem;
+            display: block;
+            margin-bottom: 0.5rem;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>AI PDF Generator</h1>
+            <p>Generate PDFs from query parameters using AI</p>
+        </div>
+
+        <div class="status" id="status">
+            <h2>Ready</h2>
+            <p>Waiting for query parameters...</p>
+        </div>
+
+        <div class="query-info" id="queryInfo" style="display: none;">
+            <h3>Query Parameters Detected:</h3>
+            <div id="queryParams"></div>
+        </div>
+
+        <div class="example">
+            <h3>Example Usage:</h3>
+            <code>?title=My Report&content=Generate a report about artificial intelligence&pages=5</code>
+            <code>?topic=Climate Change&format=research&length=10</code>
+            <code>?data=Sales data for Q3 2024&type=summary&pages=3</code>
+        </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script>
+        class PDFGenerator {
+            constructor() {
+                this.statusEl = document.getElementById('status');
+                this.queryInfoEl = document.getElementById('queryInfo');
+                this.queryParamsEl = document.getElementById('queryParams');
+                this.init();
+            }
+
+            init() {
+                const urlParams = new URLSearchParams(window.location.search);
+                
+                if (urlParams.toString()) {
+                    this.displayQueryParams(urlParams);
+                    this.generatePDF(urlParams);
+                } else {
+                    this.updateStatus('Ready', 'Add query parameters to generate a PDF. See examples below.', 'ready');
+                }
+            }
+
+            displayQueryParams(urlParams) {
+                this.queryInfoEl.style.display = 'block';
+                this.queryParamsEl.innerHTML = '';
+                
+                for (const [key, value] of urlParams.entries()) {
+                    const paramEl = document.createElement('div');
+                    paramEl.className = 'query-param';
+                    paramEl.textContent = `${key}: ${value}`;
+                    this.queryParamsEl.appendChild(paramEl);
+                }
+            }
+
+            updateStatus(title, message, type = 'ready') {
+                this.statusEl.className = `status ${type}`;
+                
+                const titleEl = this.statusEl.querySelector('h2');
+                const messageEl = this.statusEl.querySelector('p');
+                
+                if (type === 'loading') {
+                    titleEl.innerHTML = `<div class="spinner"></div> ${title}`;
+                } else {
+                    titleEl.textContent = title;
+                }
+                
+                messageEl.textContent = message;
+            }
+
+            async generatePDF(urlParams) {
+                try {
+                    this.updateStatus('Processing', 'Sending data to AI for processing...', 'loading');
+
+                    // Convert URL params to a structured prompt
+                    const paramData = {};
+                    for (const [key, value] of urlParams.entries()) {
+                        paramData[key] = value;
+                    }
+
+                    // Create AI prompt based on the parameters
+                    const prompt = this.createPrompt(paramData);
+
+                    // Get AI response
+                    const aiResponse = await this.getAIResponse(prompt);
+
+                    this.updateStatus('Generating PDF', 'Creating PDF document...', 'loading');
+
+                    // Generate PDF from AI response
+                    await this.createPDF(aiResponse, paramData);
+
+                    this.updateStatus('Success!', 'PDF generated successfully. Download ready.', 'success');
+
+                } catch (error) {
+                    console.error('Error generating PDF:', error);
+                    this.updateStatus('Error', `Failed to generate PDF: ${error.message}`, 'error');
+                }
+            }
+
+            createPrompt(paramData) {
+                const params = Object.entries(paramData).map(([key, value]) => `${key}: ${value}`).join('\n');
+                
+                return `Based on the following parameters, generate comprehensive content for a PDF document:
+
+${params}
+
+Please create structured content that includes:
+1. A clear title and introduction
+2. Well-organized sections with headings
+3. Detailed information relevant to the parameters
+4. Professional formatting suitable for a PDF document
+5. If pages are specified, aim for approximately that length
+
+Format your response as structured text with clear sections and headings.`;
+            }
+
+            async getAIResponse(prompt) {
+                const completion = await websim.chat.completions.create({
+                    messages: [
+                        {
+                            role: "system",
+                            content: "You are a professional document generator. Create well-structured, comprehensive content based on user parameters. Use clear headings, organized sections, and professional language suitable for PDF documents."
+                        },
+                        {
+                            role: "user",
+                            content: prompt
+                        }
+                    ]
+                });
+
+                return completion.content;
+            }
+
+            async createPDF(content, paramData) {
+                const { jsPDF } = window.jspdf;
+                const doc = new jsPDF();
+
+                // PDF settings
+                const pageWidth = doc.internal.pageSize.width;
+                const pageHeight = doc.internal.pageSize.height;
+                const margin = 20;
+                const maxWidth = pageWidth - (margin * 2);
+                let yPosition = margin;
+
+                // Parse content into sections
+                const sections = this.parseContent(content);
+
+                // Add content to PDF
+                for (const section of sections) {
+                    // Check if we need a new page
+                    if (yPosition > pageHeight - 40) {
+                        doc.addPage();
+                        yPosition = margin;
+                    }
+
+                    if (section.type === 'title') {
+                        doc.setFontSize(20);
+                        doc.setFont(undefined, 'bold');
+                        const lines = doc.splitTextToSize(section.text, maxWidth);
+                        doc.text(lines, margin, yPosition);
+                        yPosition += lines.length * 10 + 10;
+                    } else if (section.type === 'heading') {
+                        doc.setFontSize(16);
+                        doc.setFont(undefined, 'bold');
+                        const lines = doc.splitTextToSize(section.text, maxWidth);
+                        doc.text(lines, margin, yPosition);
+                        yPosition += lines.length * 8 + 8;
+                    } else if (section.type === 'paragraph') {
+                        doc.setFontSize(12);
+                        doc.setFont(undefined, 'normal');
+                        const lines = doc.splitTextToSize(section.text, maxWidth);
+                        doc.text(lines, margin, yPosition);
+                        yPosition += lines.length * 6 + 8;
+                    }
+                }
+
+                // Generate filename
+                const filename = paramData.title ? 
+                    `${paramData.title.replace(/[^a-z0-9]/gi, '_').toLowerCase()}.pdf` : 
+                    'generated_document.pdf';
+
+                // Download PDF
+                doc.save(filename);
+
+                // Add download button to status
+                this.addDownloadButton(() => doc.save(filename));
+            }
+
+            parseContent(content) {
+                const lines = content.split('\n').filter(line => line.trim());
+                const sections = [];
+
+                for (const line of lines) {
+                    const trimmed = line.trim();
+                    if (!trimmed) continue;
+
+                    if (trimmed.match(/^#\s+/)) {
+                        // Main title
+                        sections.push({
+                            type: 'title',
+                            text: trimmed.replace(/^#\s+/, '')
+                        });
+                    } else if (trimmed.match(/^##\s+/) || trimmed.match(/^\d+\.\s+[A-Z]/)) {
+                        // Section heading
+                        sections.push({
+                            type: 'heading',
+                            text: trimmed.replace(/^##\s+/, '').replace(/^\d+\.\s+/, '')
+                        });
+                    } else if (trimmed.length > 10) {
+                        // Regular paragraph
+                        sections.push({
+                            type: 'paragraph',
+                            text: trimmed
+                        });
+                    }
+                }
+
+                return sections;
+            }
+
+            addDownloadButton(downloadFunc) {
+                const existingBtn = this.statusEl.querySelector('.download-btn');
+                if (existingBtn) existingBtn.remove();
+
+                const btn = document.createElement('button');
+                btn.className = 'download-btn';
+                btn.innerHTML = '📄 Download PDF Again';
+                btn.onclick = downloadFunc;
+                
+                this.statusEl.appendChild(btn);
+            }
+        }
+
+        // Initialize when page loads
+        document.addEventListener('DOMContentLoaded', () => {
+            new PDFGenerator();
+        });
+    </script>
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js/v8c78df7c7c0f484497ecbca7046644da1771523124516" integrity="sha512-8DS7rgIrAmghBFwoOTujcf6D9rXvH8xm8JQ1Ja01h9QX8EzXldiszufYa4IFfKdLUKTTrnSFXLDkUEOTrZQ8Qg==" data-cf-beacon='{"version":"2024.11.0","token":"4c6229722a6346bc8eb5cb0e5eae5d41","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
+</body>
+</html>
+
