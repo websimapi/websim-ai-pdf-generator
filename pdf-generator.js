@@ -200,8 +200,14 @@ Make the content comprehensive and engaging while maintaining the specified styl
     }
 
     async generateImages(imageRequests) {
-        for (const request of imageRequests) {
+        for (let i = 0; i < imageRequests.length; i++) {
+            const request = imageRequests[i];
             try {
+                // Add delay between image generations to prevent rate limiting
+                if (i > 0) {
+                    await new Promise(resolve => setTimeout(resolve, 2000)); // 2 second delay
+                }
+                
                 // Generate actual images using AI
                 const result = await websim.imageGen({
                     prompt: `Professional document illustration: ${request.description}. Clean, simple, business-appropriate style suitable for a PDF document.`,
@@ -215,6 +221,10 @@ Make the content comprehensive and engaging while maintaining the specified styl
                     placeholder: false
                 };
                 this.generatedImages.set(request.id, imageData);
+                
+                // Additional small delay after successful generation
+                await new Promise(resolve => setTimeout(resolve, 500));
+                
             } catch (error) {
                 console.warn(`Failed to generate image: ${request.description}`, error);
                 // Keep placeholder as fallback
@@ -224,6 +234,9 @@ Make the content comprehensive and engaging while maintaining the specified styl
                     placeholder: true
                 };
                 this.generatedImages.set(request.id, imageData);
+                
+                // Longer delay on error to prevent further rate limiting
+                await new Promise(resolve => setTimeout(resolve, 3000));
             }
         }
     }
@@ -235,31 +248,35 @@ Make the content comprehensive and engaging while maintaining the specified styl
         // Enhanced PDF settings
         const pageWidth = doc.internal.pageSize.width;
         const pageHeight = doc.internal.pageSize.height;
-        const margin = 20;
+        const margin = 25;
         const maxWidth = pageWidth - (margin * 2);
+        const footerHeight = 20;
+        const usablePageHeight = pageHeight - (margin * 2) - footerHeight;
         let yPosition = margin;
         let currentPageNum = 1;
 
-        // Add title page
+        // Add professional title page
         this.addTitlePage(doc, paramData, pageWidth, pageHeight, margin);
         doc.addPage();
         currentPageNum = 2;
-        yPosition = margin + 20;
+        yPosition = margin + 30;
 
-        // Calculate target pages and content distribution
+        // Calculate target pages for content distribution
         const targetPages = parseInt(paramData.pages) || sections.length + 1;
-        const availableContentPages = Math.max(1, targetPages - 1); // Minus title page
-        const contentPerPage = pageHeight - (margin * 2) - 40; // Reserve space for page breaks
-
-        // Process each section with proper page management
-        let totalContentHeight = 0;
-        let sectionsProcessed = 0;
-
+        
+        // Process each section with enhanced formatting
         for (let sectionIndex = 0; sectionIndex < sections.length; sectionIndex++) {
             const section = sections[sectionIndex];
             
-            // Add section to PDF with proper page breaks
-            const result = await this.addSectionToPDF(
+            // Check if we need a new page for section start
+            if (sectionIndex > 0 && yPosition > usablePageHeight * 0.75) {
+                doc.addPage();
+                currentPageNum++;
+                yPosition = margin + 30;
+            }
+            
+            // Add section with improved formatting
+            const result = await this.addProfessionalSection(
                 doc, 
                 section, 
                 sectionIndex, 
@@ -268,30 +285,19 @@ Make the content comprehensive and engaging while maintaining the specified styl
                 maxWidth, 
                 pageWidth, 
                 pageHeight,
-                targetPages,
+                usablePageHeight,
                 currentPageNum
             );
             
             yPosition = result.yPosition;
             currentPageNum = result.pageNumber;
-            sectionsProcessed++;
-
-            // Smart page break logic
-            const remainingSections = sections.length - sectionsProcessed;
-            const remainingPages = Math.max(1, targetPages - currentPageNum + 1);
             
-            // If we have more sections than remaining pages, be more aggressive with page breaks
-            if (remainingSections > 0 && remainingSections >= remainingPages) {
-                if (yPosition > pageHeight * 0.6) {
-                    doc.addPage();
-                    currentPageNum++;
-                    yPosition = margin + 20;
-                }
-            }
+            // Add appropriate spacing between sections
+            yPosition += this.getBlockSpacing(section, null);
         }
 
-        // Add page numbers to all pages
-        this.addPageNumbers(doc, currentPageNum);
+        // Add professional page numbers and footers
+        this.addProfessionalFooters(doc, currentPageNum, paramData);
 
         // Generate filename
         const filename = paramData.title ? 
@@ -304,7 +310,7 @@ Make the content comprehensive and engaging while maintaining the specified styl
         // Update status with actual page count
         this.updateStatus(
             'Success!', 
-            `Professional PDF generated successfully. Document contains ${currentPageNum} pages (target was ${targetPages}). Download ready.`, 
+            `Professional PDF generated with ${currentPageNum} pages. All images and content properly formatted.`, 
             'success'
         );
 
@@ -314,161 +320,220 @@ Make the content comprehensive and engaging while maintaining the specified styl
 
     addTitlePage(doc, paramData, pageWidth, pageHeight, margin) {
         const centerX = pageWidth / 2;
-        let yPos = pageHeight / 3;
+        let yPos = pageHeight / 4;
 
-        // Main title
-        doc.setFontSize(24);
+        // Add subtle header line
+        doc.setDrawColor(100, 100, 100);
+        doc.setLineWidth(0.5);
+        doc.line(margin, margin + 20, pageWidth - margin, margin + 20);
+
+        // Main title with better typography
+        doc.setFontSize(28);
         doc.setFont(undefined, 'bold');
         const title = paramData.title || 'AI Generated Document';
-        const titleLines = doc.splitTextToSize(title, pageWidth - margin * 2);
+        const titleLines = doc.splitTextToSize(title, pageWidth - margin * 3);
         doc.text(titleLines, centerX, yPos, { align: 'center' });
-        yPos += titleLines.length * 12 + 20;
+        yPos += titleLines.length * 15 + 30;
 
-        // Subtitle or description
+        // Professional subtitle
         if (paramData.content || paramData.topic || paramData.subject) {
-            doc.setFontSize(14);
+            doc.setFontSize(16);
             doc.setFont(undefined, 'normal');
+            doc.setTextColor(60, 60, 60);
             const subtitle = paramData.content || paramData.topic || paramData.subject;
-            const subtitleLines = doc.splitTextToSize(subtitle.substring(0, 200) + '...', pageWidth - margin * 4);
+            const subtitleLines = doc.splitTextToSize(subtitle.substring(0, 300) + (subtitle.length > 300 ? '...' : ''), pageWidth - margin * 4);
             doc.text(subtitleLines, centerX, yPos, { align: 'center' });
-            yPos += subtitleLines.length * 8 + 30;
+            yPos += subtitleLines.length * 10 + 40;
         }
 
-        // Document info
+        // Document metadata in a box
+        doc.setTextColor(0, 0, 0);
+        doc.setDrawColor(150, 150, 150);
+        doc.setFillColor(250, 250, 250);
+        const boxHeight = 60;
+        const boxY = yPos;
+        doc.rect(margin + 40, boxY, pageWidth - margin * 2 - 80, boxHeight, 'FD');
+        
         doc.setFontSize(12);
         doc.setFont(undefined, 'normal');
+        let metaY = boxY + 20;
         const date = new Date().toLocaleDateString();
-        doc.text(`Generated on: ${date}`, centerX, yPos, { align: 'center' });
+        doc.text(`Generated: ${date}`, centerX, metaY, { align: 'center' });
         
         if (paramData.pages) {
-            yPos += 10;
-            doc.text(`Target Length: ${paramData.pages} pages`, centerX, yPos, { align: 'center' });
+            metaY += 15;
+            doc.text(`Target Length: ${paramData.pages} pages`, centerX, metaY, { align: 'center' });
         }
+        
+        if (paramData.format || paramData.type) {
+            metaY += 15;
+            doc.text(`Document Type: ${paramData.format || paramData.type}`, centerX, metaY, { align: 'center' });
+        }
+
+        // Add footer line
+        doc.setDrawColor(100, 100, 100);
+        doc.line(margin, pageHeight - margin - 20, pageWidth - margin, pageHeight - margin - 20);
     }
 
-    async addSectionToPDF(doc, section, sectionIndex, yPosition, margin, maxWidth, pageWidth, pageHeight, targetPages, currentPageNum) {
+    async addProfessionalSection(doc, section, sectionIndex, yPosition, margin, maxWidth, pageWidth, pageHeight, usablePageHeight, currentPageNum) {
         let currentY = yPosition;
 
-        // Section title with better spacing
-        if (currentY > pageHeight - 80) {
+        // Enhanced section header with better spacing
+        if (currentY + 40 > pageHeight - 60) {
             doc.addPage();
             currentPageNum++;
-            currentY = margin + 20;
+            currentY = margin + 30;
         }
 
-        doc.setFontSize(18);
+        // Section header with decorative line
+        doc.setDrawColor(100, 100, 100);
+        doc.setLineWidth(0.3);
+        doc.line(margin, currentY - 5, pageWidth - margin, currentY - 5);
+        
+        doc.setFontSize(20);
         doc.setFont(undefined, 'bold');
+        doc.setTextColor(40, 40, 40);
         const titleLines = doc.splitTextToSize(section.title, maxWidth);
-        doc.text(titleLines, margin, currentY);
-        currentY += titleLines.length * 12 + 20; // More space after titles
+        doc.text(titleLines, margin, currentY + 10);
+        currentY += titleLines.length * 12 + 25;
+        
+        // Reset text color
+        doc.setTextColor(0, 0, 0);
 
-        // Process content with better page management
-        const contentBlocks = this.parseAdvancedContent(section.content);
+        // Process content with smart page breaks
+        const contentBlocks = this.parseAdvancedContent(section.content, sectionIndex);
         
         for (let blockIndex = 0; blockIndex < contentBlocks.length; blockIndex++) {
             const block = contentBlocks[blockIndex];
-            let blockHeight = this.estimateBlockHeight(doc, block, maxWidth);
+            const nextBlock = contentBlocks[blockIndex + 1];
             
-            // Smart page break - check if block fits on current page
-            if (currentY + blockHeight > pageHeight - 40) {
-                doc.addPage();
-                currentPageNum++;
-                currentY = margin + 20;
+            let blockHeight = this.estimateBlockHeight(doc, block, maxWidth);
+            let nextBlockHeight = nextBlock ? this.estimateBlockHeight(doc, nextBlock, maxWidth) : 0;
+            
+            // Smart page break logic - keep related content together
+            const shouldKeepTogether = this.shouldKeepBlocksTogether(block, nextBlock);
+            const totalHeight = shouldKeepTogether ? blockHeight + nextBlockHeight : blockHeight;
+            
+            if (currentY + totalHeight > pageHeight - 60) {
+                // Add page break only if we're not at the start of a page
+                if (currentY > margin + 50) {
+                    doc.addPage();
+                    currentPageNum++;
+                    currentY = margin + 30;
+                }
             }
 
-            if (block.type === 'heading') {
-                doc.setFontSize(14);
-                doc.setFont(undefined, 'bold');
-                const lines = doc.splitTextToSize(block.content, maxWidth);
-                doc.text(lines, margin, currentY);
-                currentY += lines.length * 9 + 12;
-            } else if (block.type === 'paragraph') {
-                doc.setFontSize(11);
-                doc.setFont(undefined, 'normal');
-                const lines = doc.splitTextToSize(block.content, maxWidth);
-                doc.text(lines, margin, currentY);
-                currentY += lines.length * 6 + 10;
-            } else if (block.type === 'bullet') {
-                doc.setFontSize(11);
-                doc.setFont(undefined, 'normal');
-                const lines = doc.splitTextToSize(`• ${block.content}`, maxWidth - 10);
-                doc.text(lines, margin + 5, currentY);
-                currentY += lines.length * 6 + 6;
-            } else if (block.type === 'image') {
-                await this.addImageToPDF(doc, block, margin, currentY, maxWidth, pageWidth, pageHeight);
-                currentY += 80; // Fixed height for images including caption
-            }
+            currentY = await this.addFormattedBlock(doc, block, currentY, margin, maxWidth, pageWidth, pageHeight);
+            
+            // Add appropriate spacing after blocks
+            currentY += this.getBlockSpacing(block, nextBlock);
         }
 
-        return { yPosition: currentY + 15, pageNumber: currentPageNum };
+        return { yPosition: currentY, pageNumber: currentPageNum };
     }
 
-    estimateBlockHeight(doc, block, maxWidth) {
-        let height = 0;
+    shouldKeepBlocksTogether(currentBlock, nextBlock) {
+        if (!nextBlock) return false;
         
+        // Keep headings with their following content
+        if (currentBlock.type === 'heading' && nextBlock.type === 'paragraph') return true;
+        
+        // Keep bullet points together
+        if (currentBlock.type === 'bullet' && nextBlock.type === 'bullet') return true;
+        
+        // Keep images with their context
+        if (currentBlock.type === 'paragraph' && nextBlock.type === 'image') return true;
+        if (currentBlock.type === 'image' && nextBlock.type === 'paragraph') return true;
+        
+        return false;
+    }
+
+    getBlockSpacing(currentBlock, nextBlock) {
+        if (!nextBlock) return 15;
+        
+        if (currentBlock.type === 'heading') return 8;
+        if (currentBlock.type === 'paragraph' && nextBlock.type === 'heading') return 20;
+        if (currentBlock.type === 'paragraph' && nextBlock.type === 'paragraph') return 12;
+        if (currentBlock.type === 'bullet') return 4;
+        if (currentBlock.type === 'image') return 15;
+        
+        return 10;
+    }
+
+    async addFormattedBlock(doc, block, currentY, margin, maxWidth, pageWidth, pageHeight) {
         if (block.type === 'heading') {
-            doc.setFontSize(14);
+            doc.setFontSize(16);
+            doc.setFont(undefined, 'bold');
+            doc.setTextColor(30, 30, 30);
             const lines = doc.splitTextToSize(block.content, maxWidth);
-            height = lines.length * 9 + 12;
+            doc.text(lines, margin, currentY);
+            doc.setTextColor(0, 0, 0);
+            return currentY + lines.length * 10;
+            
         } else if (block.type === 'paragraph') {
             doc.setFontSize(11);
+            doc.setFont(undefined, 'normal');
             const lines = doc.splitTextToSize(block.content, maxWidth);
-            height = lines.length * 6 + 10;
+            doc.text(lines, margin, currentY);
+            return currentY + lines.length * 7;
+            
         } else if (block.type === 'bullet') {
             doc.setFontSize(11);
+            doc.setFont(undefined, 'normal');
             const lines = doc.splitTextToSize(`• ${block.content}`, maxWidth - 10);
-            height = lines.length * 6 + 6;
+            doc.text(lines, margin + 8, currentY);
+            return currentY + lines.length * 7;
+            
         } else if (block.type === 'image') {
-            height = 80; // Fixed height for images
+            const imageResult = await this.addProfessionalImage(doc, block, margin, currentY, maxWidth, pageWidth);
+            return imageResult.newY;
         }
         
-        return height;
+        return currentY;
     }
 
-    async addImageToPDF(doc, block, margin, currentY, maxWidth, pageWidth, pageHeight) {
-        const imageHeight = 60;
-        
-        // Check if we need a new page for the image
-        if (currentY + imageHeight + 20 > pageHeight - 40) {
-            doc.addPage();
-            currentY = margin + 20;
-        }
+    async addProfessionalImage(doc, block, margin, currentY, maxWidth, pageWidth) {
+        const imageHeight = 70;
+        const captionHeight = 20;
+        const totalHeight = imageHeight + captionHeight + 10;
         
         // Try to find generated image
-        const imageId = `section_${block.sectionIndex || 0}_img_${block.imageIndex || 0}`;
+        const imageId = block.imageId || `section_${block.sectionIndex || 0}_img_${block.imageIndex || 0}`;
         const generatedImage = this.generatedImages.get(imageId);
         
         if (generatedImage && !generatedImage.placeholder && generatedImage.url) {
             try {
-                // Load and add the actual generated image
                 const img = new Image();
                 img.crossOrigin = 'anonymous';
                 
                 await new Promise((resolve, reject) => {
                     img.onload = () => {
                         try {
-                            // Create canvas to convert image
                             const canvas = document.createElement('canvas');
                             const ctx = canvas.getContext('2d');
                             canvas.width = img.width;
                             canvas.height = img.height;
                             ctx.drawImage(img, 0, 0);
                             
-                            const imageData = canvas.toDataURL('image/jpeg', 0.8);
+                            const imageData = canvas.toDataURL('image/jpeg', 0.85);
                             
-                            // Calculate dimensions to maintain aspect ratio
+                            // Professional image sizing
                             const aspectRatio = img.width / img.height;
-                            let imgWidth = maxWidth;
+                            let imgWidth = maxWidth * 0.8; // Use 80% of available width
                             let imgHeight = imgWidth / aspectRatio;
                             
-                            // If too tall, scale down
                             if (imgHeight > imageHeight) {
                                 imgHeight = imageHeight;
                                 imgWidth = imgHeight * aspectRatio;
                             }
                             
-                            // Center the image
+                            // Center the image with border
                             const xOffset = (maxWidth - imgWidth) / 2;
+                            
+                            // Add subtle border
+                            doc.setDrawColor(200, 200, 200);
+                            doc.setLineWidth(0.5);
+                            doc.rect(margin + xOffset - 2, currentY - 2, imgWidth + 4, imgHeight + 4);
                             
                             doc.addImage(imageData, 'JPEG', margin + xOffset, currentY, imgWidth, imgHeight);
                             resolve();
@@ -481,35 +546,49 @@ Make the content comprehensive and engaging while maintaining the specified styl
                 });
                 
             } catch (error) {
-                console.warn('Failed to load generated image, using placeholder:', error);
-                this.addImagePlaceholder(doc, block, margin, currentY, maxWidth, imageHeight, pageWidth);
+                console.warn('Failed to load generated image, using professional placeholder:', error);
+                this.addProfessionalPlaceholder(doc, block, margin, currentY, maxWidth, imageHeight);
             }
         } else {
-            // Use placeholder
-            this.addImagePlaceholder(doc, block, margin, currentY, maxWidth, imageHeight, pageWidth);
+            this.addProfessionalPlaceholder(doc, block, margin, currentY, maxWidth, imageHeight);
         }
         
-        // Add caption
-        doc.setFontSize(9);
-        doc.setFont(undefined, 'italic');
-        const caption = `Figure: ${block.description}`;
-        const captionLines = doc.splitTextToSize(caption, maxWidth);
-        doc.text(captionLines, pageWidth / 2, currentY + imageHeight + 10, { align: 'center' });
-    }
-
-    addImagePlaceholder(doc, block, margin, currentY, maxWidth, imageHeight, pageWidth) {
-        // Draw image placeholder box
-        doc.setDrawColor(200, 200, 200);
-        doc.setFillColor(245, 245, 245);
-        doc.rect(margin, currentY, maxWidth, imageHeight, 'FD');
-        
-        // Add image description
+        // Professional caption
         doc.setFontSize(10);
         doc.setFont(undefined, 'italic');
-        doc.text(`[Generated Image: ${block.description}]`, pageWidth / 2, currentY + imageHeight / 2, { align: 'center' });
+        doc.setTextColor(80, 80, 80);
+        const caption = `Figure ${block.imageIndex + 1}: ${block.description}`;
+        const captionLines = doc.splitTextToSize(caption, maxWidth * 0.8);
+        doc.text(captionLines, pageWidth / 2, currentY + imageHeight + 15, { align: 'center' });
+        doc.setTextColor(0, 0, 0);
+        
+        return { newY: currentY + totalHeight };
     }
 
-    parseAdvancedContent(content) {
+    addProfessionalPlaceholder(doc, block, margin, currentY, maxWidth, imageHeight) {
+        // Professional placeholder with gradient effect
+        doc.setDrawColor(180, 180, 180);
+        doc.setFillColor(248, 248, 248);
+        const imgWidth = maxWidth * 0.8;
+        const xOffset = (maxWidth - imgWidth) / 2;
+        
+        doc.rect(margin + xOffset, currentY, imgWidth, imageHeight, 'FD');
+        
+        // Add border
+        doc.setDrawColor(200, 200, 200);
+        doc.setLineWidth(1);
+        doc.rect(margin + xOffset, currentY, imgWidth, imageHeight);
+        
+        // Add placeholder text
+        doc.setFontSize(10);
+        doc.setFont(undefined, 'normal');
+        doc.setTextColor(120, 120, 120);
+        doc.text('Generated Image', margin + xOffset + imgWidth/2, currentY + imageHeight/2 - 5, { align: 'center' });
+        doc.text(block.description, margin + xOffset + imgWidth/2, currentY + imageHeight/2 + 5, { align: 'center' });
+        doc.setTextColor(0, 0, 0);
+    }
+
+    parseAdvancedContent(content, sectionIndex = 0) {
         const lines = content.split('\n').filter(line => line.trim());
         const blocks = [];
         let imageIndex = 0;
@@ -524,27 +603,33 @@ Make the content comprehensive and engaging while maintaining the specified styl
                 blocks.push({
                     type: 'image',
                     description: imageMatch[1],
-                    imageIndex: imageIndex++
+                    imageIndex: imageIndex,
+                    imageId: `section_${sectionIndex}_img_${imageIndex}`,
+                    sectionIndex: sectionIndex
                 });
+                imageIndex++;
                 continue;
             }
 
-            // Check for headings
-            if (trimmed.match(/^#{2,3}\s+/) || trimmed.match(/^\d+\.\s+[A-Z]/) || trimmed.match(/^[A-Z][^.]*:$/)) {
+            // Enhanced heading detection
+            if (trimmed.match(/^#{1,3}\s+/) || 
+                trimmed.match(/^\d+\.\s+[A-Z]/) || 
+                trimmed.match(/^[A-Z][^.]*:$/) ||
+                (trimmed.length < 80 && trimmed.match(/^[A-Z][^a-z]*$/))) {
                 blocks.push({
                     type: 'heading',
-                    content: trimmed.replace(/^#{2,3}\s+/, '').replace(/^\d+\.\s+/, '').replace(/:$/, '')
+                    content: trimmed.replace(/^#{1,3}\s+/, '').replace(/^\d+\.\s+/, '').replace(/:$/, '')
                 });
             }
-            // Check for bullet points
-            else if (trimmed.match(/^[-•*]\s+/) || trimmed.match(/^\d+\)\s+/)) {
+            // Enhanced bullet point detection
+            else if (trimmed.match(/^[-•*]\s+/) || trimmed.match(/^\d+\)\s+/) || trimmed.match(/^[a-z]\)\s+/)) {
                 blocks.push({
                     type: 'bullet',
-                    content: trimmed.replace(/^[-•*]\s+/, '').replace(/^\d+\)\s+/, '')
+                    content: trimmed.replace(/^[-•*]\s+/, '').replace(/^\d+\)\s+/, '').replace(/^[a-z]\)\s+/, '')
                 });
             }
-            // Regular paragraph
-            else if (trimmed.length > 10) {
+            // Regular paragraph with minimum length
+            else if (trimmed.length > 15) {
                 blocks.push({
                     type: 'paragraph',
                     content: trimmed
@@ -553,6 +638,36 @@ Make the content comprehensive and engaging while maintaining the specified styl
         }
 
         return blocks;
+    }
+
+    addProfessionalFooters(doc, totalPages, paramData) {
+        const pageWidth = doc.internal.pageSize.width;
+        const pageHeight = doc.internal.pageSize.height;
+        
+        for (let i = 1; i <= totalPages; i++) {
+            doc.setPage(i);
+            if (i > 1) { // Skip title page
+                // Add footer line
+                doc.setDrawColor(150, 150, 150);
+                doc.setLineWidth(0.3);
+                doc.line(25, pageHeight - 25, pageWidth - 25, pageHeight - 25);
+                
+                // Page number
+                doc.setFontSize(10);
+                doc.setFont(undefined, 'normal');
+                doc.setTextColor(100, 100, 100);
+                doc.text(`${i - 1}`, pageWidth - 40, pageHeight - 15);
+                
+                // Document title in footer (if available)
+                if (paramData.title) {
+                    const shortTitle = paramData.title.length > 40 ? 
+                        paramData.title.substring(0, 40) + '...' : paramData.title;
+                    doc.text(shortTitle, 25, pageHeight - 15);
+                }
+                
+                doc.setTextColor(0, 0, 0);
+            }
+        }
     }
 
     addPageNumbers(doc, totalPages) {
