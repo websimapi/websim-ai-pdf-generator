@@ -155,6 +155,39 @@
             transform: none;
         }
 
+        .copy-instructions-btn {
+            background: #28a745;
+            color: white;
+            border: none;
+            padding: 0.75rem 1.25rem;
+            border-radius: 6px;
+            font-size: clamp(0.9rem, 2.8vw, 1rem);
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.5rem;
+            text-decoration: none;
+            margin-top: 1rem;
+            min-height: 44px;
+            touch-action: manipulation;
+        }
+
+        .copy-instructions-btn:hover {
+            background: #1e7e34;
+            transform: translateY(-1px);
+        }
+
+        .copy-instructions-btn:active {
+            transform: translateY(0);
+        }
+
+        .copy-instructions-btn.copied {
+            background: #17a2b8;
+        }
+
         .example {
             background: #f8f9fa;
             border-radius: 8px;
@@ -281,6 +314,9 @@
             <code>?title=My Report&content=Generate a report about artificial intelligence&pages=5</code>
             <code>?topic=Climate Change&format=research&length=10</code>
             <code>?data=Sales data for Q3 2024&type=summary&pages=3</code>
+            <button class="copy-instructions-btn" id="copyInstructionsBtn">
+                📋 Copy Instructions for AI Model
+            </button>
         </div>
     </div>
 
@@ -503,11 +539,63 @@ Format your response as structured text with clear sections and headings.`;
                 
                 this.statusEl.appendChild(btn);
             }
+
+            setupCopyInstructions() {
+                const copyBtn = document.getElementById('copyInstructionsBtn');
+                if (copyBtn) {
+                    copyBtn.addEventListener('click', async () => {
+                        const instructions = `To generate a PDF using AI, send the user to this URL with query parameters:
+
+https://AIPDF.on.websim.com?[YOUR_QUERY_PARAMETERS]
+
+Example formats:
+- ?title=Report Title&content=Brief description of what to generate&pages=5
+- ?topic=Subject Matter&format=research&length=10
+- ?data=Data description&type=summary&pages=3
+
+Available parameters:
+- title: Document title
+- content/topic/data: What content to generate
+- pages/length: Approximate number of pages
+- format/type: Document style (report, research, summary, etc.)
+
+The AI will process these parameters and automatically generate a professional PDF document for download.`;
+
+                        try {
+                            await navigator.clipboard.writeText(instructions);
+                            copyBtn.innerHTML = '✓ Copied!';
+                            copyBtn.classList.add('copied');
+                            
+                            setTimeout(() => {
+                                copyBtn.innerHTML = '📋 Copy Instructions for AI Model';
+                                copyBtn.classList.remove('copied');
+                            }, 2000);
+                        } catch (err) {
+                            // Fallback for older browsers
+                            const textArea = document.createElement('textarea');
+                            textArea.value = instructions;
+                            document.body.appendChild(textArea);
+                            textArea.select();
+                            document.execCommand('copy');
+                            document.body.removeChild(textArea);
+                            
+                            copyBtn.innerHTML = '✓ Copied!';
+                            copyBtn.classList.add('copied');
+                            
+                            setTimeout(() => {
+                                copyBtn.innerHTML = '📋 Copy Instructions for AI Model';
+                                copyBtn.classList.remove('copied');
+                            }, 2000);
+                        }
+                    });
+                }
+            }
         }
 
         // Initialize when page loads
         document.addEventListener('DOMContentLoaded', () => {
-            new PDFGenerator();
+            const generator = new PDFGenerator();
+            generator.setupCopyInstructions();
         });
     </script>
 <script defer src="https://static.cloudflareinsights.com/beacon.min.js/v8c78df7c7c0f484497ecbca7046644da1771523124516" integrity="sha512-8DS7rgIrAmghBFwoOTujcf6D9rXvH8xm8JQ1Ja01h9QX8EzXldiszufYa4IFfKdLUKTTrnSFXLDkUEOTrZQ8Qg==" data-cf-beacon='{"version":"2024.11.0","token":"4c6229722a6346bc8eb5cb0e5eae5d41","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
