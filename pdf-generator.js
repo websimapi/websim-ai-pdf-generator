@@ -202,15 +202,28 @@ Make the content comprehensive and engaging while maintaining the specified styl
     async generateImages(imageRequests) {
         for (const request of imageRequests) {
             try {
-                // Generate image placeholder - in a real implementation, this would call an image generation API
+                // Generate actual images using AI
+                const result = await websim.imageGen({
+                    prompt: `Professional document illustration: ${request.description}. Clean, simple, business-appropriate style suitable for a PDF document.`,
+                    aspect_ratio: "16:9"
+                });
+                
                 const imageData = {
                     id: request.id,
                     description: request.description,
-                    placeholder: true // This would be replaced with actual image data
+                    url: result.url,
+                    placeholder: false
                 };
                 this.generatedImages.set(request.id, imageData);
             } catch (error) {
                 console.warn(`Failed to generate image: ${request.description}`, error);
+                // Keep placeholder as fallback
+                const imageData = {
+                    id: request.id,
+                    description: request.description,
+                    placeholder: true
+                };
+                this.generatedImages.set(request.id, imageData);
             }
         }
     }
@@ -225,19 +238,28 @@ Make the content comprehensive and engaging while maintaining the specified styl
         const margin = 20;
         const maxWidth = pageWidth - (margin * 2);
         let yPosition = margin;
-        let pageNumber = 1;
+        let currentPageNum = 1;
 
         // Add title page
         this.addTitlePage(doc, paramData, pageWidth, pageHeight, margin);
         doc.addPage();
-        yPosition = margin + 20; // Extra space after page break
+        currentPageNum = 2;
+        yPosition = margin + 20;
 
-        // Process each section with advanced formatting
+        // Calculate target pages and content distribution
+        const targetPages = parseInt(paramData.pages) || sections.length + 1;
+        const availableContentPages = Math.max(1, targetPages - 1); // Minus title page
+        const contentPerPage = pageHeight - (margin * 2) - 40; // Reserve space for page breaks
+
+        // Process each section with proper page management
+        let totalContentHeight = 0;
+        let sectionsProcessed = 0;
+
         for (let sectionIndex = 0; sectionIndex < sections.length; sectionIndex++) {
             const section = sections[sectionIndex];
             
-            // Add section to PDF with advanced formatting
-            yPosition = await this.addSectionToPDF(
+            // Add section to PDF with proper page breaks
+            const result = await this.addSectionToPDF(
                 doc, 
                 section, 
                 sectionIndex, 
@@ -245,18 +267,31 @@ Make the content comprehensive and engaging while maintaining the specified styl
                 margin, 
                 maxWidth, 
                 pageWidth, 
-                pageHeight
+                pageHeight,
+                targetPages,
+                currentPageNum
             );
+            
+            yPosition = result.yPosition;
+            currentPageNum = result.pageNumber;
+            sectionsProcessed++;
 
-            // Add page break between major sections (except last)
-            if (sectionIndex < sections.length - 1 && yPosition > pageHeight / 2) {
-                doc.addPage();
-                yPosition = margin + 20;
+            // Smart page break logic
+            const remainingSections = sections.length - sectionsProcessed;
+            const remainingPages = Math.max(1, targetPages - currentPageNum + 1);
+            
+            // If we have more sections than remaining pages, be more aggressive with page breaks
+            if (remainingSections > 0 && remainingSections >= remainingPages) {
+                if (yPosition > pageHeight * 0.6) {
+                    doc.addPage();
+                    currentPageNum++;
+                    yPosition = margin + 20;
+                }
             }
         }
 
-        // Add page numbers
-        this.addPageNumbers(doc);
+        // Add page numbers to all pages
+        this.addPageNumbers(doc, currentPageNum);
 
         // Generate filename
         const filename = paramData.title ? 
@@ -265,6 +300,13 @@ Make the content comprehensive and engaging while maintaining the specified styl
 
         // Download PDF
         doc.save(filename);
+
+        // Update status with actual page count
+        this.updateStatus(
+            'Success!', 
+            `Professional PDF generated successfully. Document contains ${currentPageNum} pages (target was ${targetPages}). Download ready.`, 
+            'success'
+        );
 
         // Add download button to status
         this.addDownloadButton(() => doc.save(filename));
@@ -304,12 +346,13 @@ Make the content comprehensive and engaging while maintaining the specified styl
         }
     }
 
-    async addSectionToPDF(doc, section, sectionIndex, yPosition, margin, maxWidth, pageWidth, pageHeight) {
+    async addSectionToPDF(doc, section, sectionIndex, yPosition, margin, maxWidth, pageWidth, pageHeight, targetPages, currentPageNum) {
         let currentY = yPosition;
 
-        // Section title
-        if (currentY > pageHeight - 60) {
+        // Section title with better spacing
+        if (currentY > pageHeight - 80) {
             doc.addPage();
+            currentPageNum++;
             currentY = margin + 20;
         }
 
@@ -317,15 +360,19 @@ Make the content comprehensive and engaging while maintaining the specified styl
         doc.setFont(undefined, 'bold');
         const titleLines = doc.splitTextToSize(section.title, maxWidth);
         doc.text(titleLines, margin, currentY);
-        currentY += titleLines.length * 10 + 15;
+        currentY += titleLines.length * 12 + 20; // More space after titles
 
-        // Process content with advanced formatting
+        // Process content with better page management
         const contentBlocks = this.parseAdvancedContent(section.content);
         
-        for (const block of contentBlocks) {
-            // Check if we need a new page
-            if (currentY > pageHeight - 40) {
+        for (let blockIndex = 0; blockIndex < contentBlocks.length; blockIndex++) {
+            const block = contentBlocks[blockIndex];
+            let blockHeight = this.estimateBlockHeight(doc, block, maxWidth);
+            
+            // Smart page break - check if block fits on current page
+            if (currentY + blockHeight > pageHeight - 40) {
                 doc.addPage();
+                currentPageNum++;
                 currentY = margin + 20;
             }
 
@@ -334,47 +381,138 @@ Make the content comprehensive and engaging while maintaining the specified styl
                 doc.setFont(undefined, 'bold');
                 const lines = doc.splitTextToSize(block.content, maxWidth);
                 doc.text(lines, margin, currentY);
-                currentY += lines.length * 8 + 10;
+                currentY += lines.length * 9 + 12;
             } else if (block.type === 'paragraph') {
                 doc.setFontSize(11);
                 doc.setFont(undefined, 'normal');
                 const lines = doc.splitTextToSize(block.content, maxWidth);
                 doc.text(lines, margin, currentY);
-                currentY += lines.length * 6 + 8;
+                currentY += lines.length * 6 + 10;
             } else if (block.type === 'bullet') {
                 doc.setFontSize(11);
                 doc.setFont(undefined, 'normal');
                 const lines = doc.splitTextToSize(`• ${block.content}`, maxWidth - 10);
                 doc.text(lines, margin + 5, currentY);
-                currentY += lines.length * 6 + 4;
+                currentY += lines.length * 6 + 6;
             } else if (block.type === 'image') {
-                // Add image placeholder
-                const imageHeight = 60;
-                if (currentY + imageHeight > pageHeight - 40) {
-                    doc.addPage();
-                    currentY = margin + 20;
-                }
-                
-                // Draw image placeholder box
-                doc.setDrawColor(200, 200, 200);
-                doc.setFillColor(245, 245, 245);
-                doc.rect(margin, currentY, maxWidth, imageHeight, 'FD');
-                
-                // Add image description
-                doc.setFontSize(10);
-                doc.setFont(undefined, 'italic');
-                doc.text(`[Image: ${block.description}]`, pageWidth / 2, currentY + imageHeight / 2, { align: 'center' });
-                
-                currentY += imageHeight + 15;
+                await this.addImageToPDF(doc, block, margin, currentY, maxWidth, pageWidth, pageHeight);
+                currentY += 80; // Fixed height for images including caption
             }
         }
 
-        return currentY + 10; // Add some space after section
+        return { yPosition: currentY + 15, pageNumber: currentPageNum };
+    }
+
+    estimateBlockHeight(doc, block, maxWidth) {
+        let height = 0;
+        
+        if (block.type === 'heading') {
+            doc.setFontSize(14);
+            const lines = doc.splitTextToSize(block.content, maxWidth);
+            height = lines.length * 9 + 12;
+        } else if (block.type === 'paragraph') {
+            doc.setFontSize(11);
+            const lines = doc.splitTextToSize(block.content, maxWidth);
+            height = lines.length * 6 + 10;
+        } else if (block.type === 'bullet') {
+            doc.setFontSize(11);
+            const lines = doc.splitTextToSize(`• ${block.content}`, maxWidth - 10);
+            height = lines.length * 6 + 6;
+        } else if (block.type === 'image') {
+            height = 80; // Fixed height for images
+        }
+        
+        return height;
+    }
+
+    async addImageToPDF(doc, block, margin, currentY, maxWidth, pageWidth, pageHeight) {
+        const imageHeight = 60;
+        
+        // Check if we need a new page for the image
+        if (currentY + imageHeight + 20 > pageHeight - 40) {
+            doc.addPage();
+            currentY = margin + 20;
+        }
+        
+        // Try to find generated image
+        const imageId = `section_${block.sectionIndex || 0}_img_${block.imageIndex || 0}`;
+        const generatedImage = this.generatedImages.get(imageId);
+        
+        if (generatedImage && !generatedImage.placeholder && generatedImage.url) {
+            try {
+                // Load and add the actual generated image
+                const img = new Image();
+                img.crossOrigin = 'anonymous';
+                
+                await new Promise((resolve, reject) => {
+                    img.onload = () => {
+                        try {
+                            // Create canvas to convert image
+                            const canvas = document.createElement('canvas');
+                            const ctx = canvas.getContext('2d');
+                            canvas.width = img.width;
+                            canvas.height = img.height;
+                            ctx.drawImage(img, 0, 0);
+                            
+                            const imageData = canvas.toDataURL('image/jpeg', 0.8);
+                            
+                            // Calculate dimensions to maintain aspect ratio
+                            const aspectRatio = img.width / img.height;
+                            let imgWidth = maxWidth;
+                            let imgHeight = imgWidth / aspectRatio;
+                            
+                            // If too tall, scale down
+                            if (imgHeight > imageHeight) {
+                                imgHeight = imageHeight;
+                                imgWidth = imgHeight * aspectRatio;
+                            }
+                            
+                            // Center the image
+                            const xOffset = (maxWidth - imgWidth) / 2;
+                            
+                            doc.addImage(imageData, 'JPEG', margin + xOffset, currentY, imgWidth, imgHeight);
+                            resolve();
+                        } catch (error) {
+                            reject(error);
+                        }
+                    };
+                    img.onerror = reject;
+                    img.src = generatedImage.url;
+                });
+                
+            } catch (error) {
+                console.warn('Failed to load generated image, using placeholder:', error);
+                this.addImagePlaceholder(doc, block, margin, currentY, maxWidth, imageHeight, pageWidth);
+            }
+        } else {
+            // Use placeholder
+            this.addImagePlaceholder(doc, block, margin, currentY, maxWidth, imageHeight, pageWidth);
+        }
+        
+        // Add caption
+        doc.setFontSize(9);
+        doc.setFont(undefined, 'italic');
+        const caption = `Figure: ${block.description}`;
+        const captionLines = doc.splitTextToSize(caption, maxWidth);
+        doc.text(captionLines, pageWidth / 2, currentY + imageHeight + 10, { align: 'center' });
+    }
+
+    addImagePlaceholder(doc, block, margin, currentY, maxWidth, imageHeight, pageWidth) {
+        // Draw image placeholder box
+        doc.setDrawColor(200, 200, 200);
+        doc.setFillColor(245, 245, 245);
+        doc.rect(margin, currentY, maxWidth, imageHeight, 'FD');
+        
+        // Add image description
+        doc.setFontSize(10);
+        doc.setFont(undefined, 'italic');
+        doc.text(`[Generated Image: ${block.description}]`, pageWidth / 2, currentY + imageHeight / 2, { align: 'center' });
     }
 
     parseAdvancedContent(content) {
         const lines = content.split('\n').filter(line => line.trim());
         const blocks = [];
+        let imageIndex = 0;
 
         for (const line of lines) {
             const trimmed = line.trim();
@@ -385,7 +523,8 @@ Make the content comprehensive and engaging while maintaining the specified styl
             if (imageMatch) {
                 blocks.push({
                     type: 'image',
-                    description: imageMatch[1]
+                    description: imageMatch[1],
+                    imageIndex: imageIndex++
                 });
                 continue;
             }
@@ -416,15 +555,13 @@ Make the content comprehensive and engaging while maintaining the specified styl
         return blocks;
     }
 
-    addPageNumbers(doc) {
-        const pageCount = doc.internal.getNumberOfPages();
-        
-        for (let i = 1; i <= pageCount; i++) {
+    addPageNumbers(doc, totalPages) {
+        for (let i = 1; i <= totalPages; i++) {
             doc.setPage(i);
             if (i > 1) { // Skip title page
                 doc.setFontSize(10);
                 doc.setFont(undefined, 'normal');
-                doc.text(`Page ${i - 1}`, doc.internal.pageSize.width - 30, doc.internal.pageSize.height - 15);
+                doc.text(`Page ${i - 1} of ${totalPages - 1}`, doc.internal.pageSize.width - 50, doc.internal.pageSize.height - 15);
             }
         }
     }
